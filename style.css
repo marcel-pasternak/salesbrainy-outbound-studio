@@ -1,0 +1,517 @@
+:root {
+  --paper: #f4f5f2;
+  --paper-2: #e8eae5;
+  --ink: #141821;
+  --ink-2: #4a505e;
+  --rule: #cfd3d9;
+  --accent: #2340d8;
+  --accent-soft: #dfe4fb;
+  --on-accent: #ffffff;
+  --marker: #ffe45c;
+  --on-marker: #141821;
+  --band: #141821;
+  --on-band: #f4f5f2;
+
+  --sans:
+    "Schibsted Grotesk Variable", ui-sans-serif, system-ui, -apple-system,
+    "Segoe UI", sans-serif;
+  --serif: "Source Serif 4 Variable", Georgia, "Times New Roman", serif;
+
+  --gutter: 16px;
+  --max: 1180px;
+  --measure: 68ch;
+
+  color-scheme: light;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --paper: #0f1218;
+    --paper-2: #181c25;
+    --ink: #e7e9ee;
+    --ink-2: #a3a9b6;
+    --rule: #2b313d;
+    --accent: #8197ff;
+    --accent-soft: #1d2442;
+    --on-accent: #0f1218;
+    --band: #1a1f2a;
+    --on-band: #e7e9ee;
+    color-scheme: dark;
+  }
+}
+
+@media (min-width: 720px) {
+  :root {
+    --gutter: 32px;
+  }
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+  scroll-padding-top: 24px;
+}
+
+body {
+  margin: 0;
+  background: var(--paper);
+  color: var(--ink);
+  font-family: var(--sans);
+  font-size: 1.0625rem;
+  line-height: 1.55;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+img,
+svg {
+  display: block;
+  max-width: 100%;
+}
+
+h1,
+h2,
+h3,
+h4 {
+  font-family: var(--sans);
+  font-weight: 700;
+  line-height: 1.1;
+  letter-spacing: -0.02em;
+  margin: 0;
+  text-wrap: balance;
+}
+
+p {
+  margin: 0;
+  text-wrap: pretty;
+}
+
+a {
+  color: inherit;
+  text-decoration-line: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.2em;
+  text-decoration-color: color-mix(in srgb, currentColor 40%, transparent);
+  transition:
+    text-decoration-color 0.15s,
+    color 0.15s;
+}
+a:hover {
+  text-decoration-color: currentColor;
+}
+
+:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 3px;
+  border-radius: 2px;
+}
+
+::selection {
+  background: var(--marker);
+  color: var(--on-marker);
+}
+
+.wrap {
+  width: 100%;
+  max-width: calc(var(--max) + var(--gutter) * 2);
+  margin-inline: auto;
+  padding-inline: var(--gutter);
+}
+
+.studio {
+  --secondary: color-mix(in srgb, var(--ink) 52%, var(--paper));
+  font-variant-numeric: tabular-nums;
+  padding-block: 34px 84px;
+  min-height: 80vh;
+}
+.studio :is(button, input, select) {
+  font: 500 0.94rem var(--sans);
+  color: var(--ink);
+  background: var(--paper);
+  min-width: 0;
+  max-width: 100%;
+  border: 1px solid var(--rule);
+  border-radius: 3px;
+  padding: 10px 14px;
+}
+.studio :is(button, select) {
+  cursor: pointer;
+}
+.studio button {
+  font-weight: 600;
+  border-color: var(--ink);
+  transition:
+    color 0.18s,
+    background 0.18s;
+}
+.studio button.primary {
+  background: var(--ink);
+  color: var(--paper);
+}
+.studio button:hover {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--on-accent);
+}
+.studio :is(.toolbar, .row, .title, .actions, .legend, nav) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  justify-content: space-between;
+}
+.studio :is(.actions, .legend, nav) {
+  justify-content: flex-start;
+  gap: 8px;
+}
+.studio .toolbar {
+  font-size: 0.94rem;
+  color: var(--ink-2);
+}
+.studio .toolbar a {
+  font-weight: 600;
+  color: var(--accent);
+}
+.studio #switcher {
+  border: 0;
+  font-weight: 600;
+  padding-inline: 0;
+}
+.studio #storage {
+  margin-right: 12px;
+  font-size: 0.875rem;
+}
+.studio h1 {
+  font-size: clamp(2.4rem, 6vw, 4.25rem);
+  letter-spacing: -0.04em;
+  margin-block: 32px 24px;
+}
+.studio nav {
+  padding-bottom: 30px;
+}
+.studio nav a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 40px;
+  padding: 0 14px;
+  border: 1px solid var(--rule);
+  border-radius: 999px;
+  text-decoration: none;
+  font-weight: 500;
+  font-size: 0.9375rem;
+}
+.studio nav a:hover {
+  border-color: var(--ink);
+}
+.studio nav a[aria-current] {
+  background: var(--ink);
+  border-color: var(--ink);
+  color: var(--paper);
+}
+.studio .title {
+  border-top: 1px solid var(--ink);
+  padding-block: 26px;
+}
+.studio .title > div {
+  min-width: 0;
+}
+.studio .title select {
+  max-width: min(70vw, 260px);
+}
+.studio h2 {
+  font-size: clamp(1.25rem, 2vw, 1.55rem);
+  overflow-wrap: anywhere;
+}
+.studio .title h2 {
+  font-size: clamp(1.5rem, 3vw, 2.25rem);
+}
+.studio :is(p, small, .legend, .axis) {
+  color: var(--ink-2);
+}
+.studio p {
+  margin-block: 8px 14px;
+  font-size: 1rem;
+  max-width: 65ch;
+}
+.studio .title p {
+  margin-bottom: 0;
+}
+.studio :is(.grid, .split, .fields, .cards) {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0 48px;
+}
+.studio .split {
+  grid-template-columns: minmax(0, 1.9fr) minmax(280px, 1fr);
+}
+.studio .cards {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 24px;
+  padding: 22px 0 32px;
+  border-top: 1px solid var(--rule);
+}
+.studio .card strong,
+.studio .big {
+  display: block;
+  font-size: clamp(1.65rem, 3vw, 2.6rem);
+  line-height: 1.15;
+  letter-spacing: -0.045em;
+  margin: 8px 0;
+  overflow-wrap: anywhere;
+}
+.studio .card small:first-child {
+  color: var(--ink);
+  font-weight: 600;
+}
+.studio .card:first-child strong,
+.studio .big {
+  color: var(--accent);
+}
+.studio .big {
+  font-weight: 700;
+  margin: 26px 0 10px;
+}
+.studio section {
+  min-width: 0;
+  border-top: 1px solid var(--ink);
+  padding: 24px 0 40px;
+}
+.studio .fields {
+  gap: 20px;
+  margin-block: 24px;
+}
+.studio label {
+  display: block;
+  font-size: 0.94rem;
+  font-weight: 600;
+  min-width: 0;
+}
+.studio label :is(input, select) {
+  display: block;
+  width: 100%;
+  margin-top: 7px;
+  font-size: 1rem;
+}
+.studio .scroll {
+  overflow: auto;
+  margin-top: 18px;
+}
+.studio table {
+  width: 100%;
+  border-collapse: collapse;
+  white-space: nowrap;
+  font-size: 0.92rem;
+}
+.studio :is(th, td) {
+  text-align: right;
+  padding: 13px 10px;
+  border-bottom: 1px solid var(--rule);
+}
+.studio th {
+  color: var(--ink-2);
+  background: var(--paper-2);
+  font-weight: 600;
+}
+.studio :is(th, td):first-child {
+  text-align: left;
+}
+.studio tbody tr:hover {
+  background: var(--accent-soft);
+}
+.studio .track {
+  height: 7px;
+  background: var(--paper-2);
+  margin: 10px 0;
+}
+.studio .track i {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+}
+.studio .progress {
+  margin-top: 22px;
+}
+.studio .callout {
+  border-left: 3px solid var(--accent);
+  padding-left: 16px;
+  margin-top: 22px;
+  font-size: 1rem;
+}
+.studio .legend {
+  margin-top: 12px;
+  gap: 20px;
+  font-size: 0.875rem;
+}
+.studio .legend i {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  margin-right: 6px;
+}
+.studio .plot {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 10px;
+  margin-top: 26px;
+  font-size: 0.77rem;
+}
+.studio .axis {
+  height: 214px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  text-align: right;
+  transform: translateY(-9px);
+}
+.studio .bars {
+  display: flex;
+  justify-content: space-around;
+  height: 196px;
+  background: repeating-linear-gradient(
+    to top,
+    var(--rule) 0 1px,
+    transparent 1px 25%
+  );
+  margin-bottom: 26px;
+}
+.studio .bar {
+  position: relative;
+  display: flex;
+  gap: 2px;
+  align-items: flex-end;
+  justify-content: center;
+  width: 8%;
+  border: 0;
+  background: transparent;
+  padding: 0;
+  border-radius: 0;
+  font: inherit;
+}
+.studio .bar:hover,
+.studio .bar.current {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.studio .bar i {
+  width: 34%;
+  transform-origin: bottom;
+}
+.studio .bar span {
+  position: absolute;
+  top: calc(100% + 6px);
+}
+.studio dialog {
+  width: min(520px, 94vw);
+  padding: 28px;
+  border: 1px solid var(--ink);
+  background: var(--paper);
+  color: var(--ink);
+}
+.studio dialog::backdrop {
+  background: #12162377;
+}
+.studio dialog .actions {
+  justify-content: flex-end;
+  margin-top: 24px;
+}
+@media (max-width: 900px) {
+  .studio .cards {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .studio :is(.split, .grid) {
+    grid-template-columns: 1fr;
+  }
+}
+@media (max-width: 600px) {
+  .studio {
+    padding-top: 16px;
+  }
+  .studio .actions {
+    width: 100%;
+  }
+  .studio #storage {
+    width: 100%;
+  }
+  .studio :is(select, input) {
+    font-size: 1rem;
+  }
+  .studio .fields {
+    gap: 14px;
+  }
+  .studio .plot {
+    font-size: 10px;
+    gap: 4px;
+  }
+  .studio .bar {
+    gap: 1px;
+  }
+  .studio .cards {
+    gap: 18px;
+  }
+  .studio small {
+    font-size: 0.8rem;
+  }
+  .studio nav a {
+    font-size: 0.85rem;
+    padding: 0 10px;
+  }
+}
+@media print {
+  .studio :is(.toolbar, button, .actions, nav) {
+    display: none;
+  }
+  .studio .scroll {
+    overflow: visible;
+  }
+  .studio table {
+    font-size: 9px;
+  }
+  .studio :is(th, td) {
+    padding: 4px;
+  }
+  .studio section {
+    break-inside: avoid;
+  }
+}
+.studio .source {
+  margin-left: 12px;
+  font-size: 0.875rem;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .studio #space.enter .bar i,
+  .studio #space.enter .track i {
+    animation: sb-grow 0.5s ease-out backwards;
+  }
+  .studio #space.enter .track i {
+    transform-origin: left;
+    animation-name: sb-fill;
+  }
+  .studio #space.enter .bar:nth-child(3n) i {
+    animation-delay: 0.06s;
+  }
+  .studio #space.enter .title {
+    animation: sb-enter 0.32s ease-out;
+  }
+  @keyframes sb-grow {
+    from {
+      transform: scaleY(0);
+    }
+  }
+  @keyframes sb-fill {
+    from {
+      transform: scaleX(0);
+    }
+  }
+  @keyframes sb-enter {
+    from {
+      opacity: 0.3;
+      transform: translateY(6px);
+    }
+  }
+}

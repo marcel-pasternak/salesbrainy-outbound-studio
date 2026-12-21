@@ -1,0 +1,14 @@
+{
+  "name": "salesbrainy-outbound-studio",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "build": "node build.mjs",
+    "start": "node build.mjs --serve",
+    "test": "node --test *.test.mjs"
+  }
+}

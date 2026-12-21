@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Outbound Studio · Sales Brainy</title>
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <div class="studio wrap" data-app="outbound">
+      <div class="toolbar">
+        <div class="actions">
+          <a href="https://salesbrainy.com/tools/outbound/">Sales Brainy</a>
+          <a
+            class="source"
+            href="https://github.com/marcel-pasternak/salesbrainy-outbound-studio"
+            >View code on GitHub</a
+          >
+        </div>
+        <div class="actions">
+          <span id="storage"></span>
+          <button id="export">Export CSV</button>
+          <button id="new">New plan</button>
+        </div>
+      </div>
+      <h1>Outbound Studio</h1>
+      <nav id="nav" aria-label="Workspace"></nav>
+      <div id="space">
+        <p>Compare 12-month forecasts and solve for starting headcount.</p>
+        <noscript>Enable JavaScript to open this workspace.</noscript>
+      </div>
+      <dialog id="modal">
+        <form id="form">
+          <div id="fields"></div>
+          <div class="actions">
+            <button type="button" id="cancel">Cancel</button>
+            <button class="primary" id="submit">Save</button>
+          </div>
+        </form>
+      </dialog>
+    </div>
+    <script type="module" src="./app.js"></script>
+  </body>
+</html>
