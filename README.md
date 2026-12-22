@@ -36,3 +36,11 @@ Saved plans use browser storage. Running a simulation sends numerical assumption
 ## Rights
 
 Copyright © 2026 Marcel Pasternak. Published for public inspection. No open-source license is granted.
+
+## Monthly execution
+
+[Plan vs actuals](https://salesbrainy.com/tools/outbound/#plan-vs-actuals) records aggregated touches, meetings held and closed revenue in order, starting at M1. Use the month selector to correct a record. Each plan keeps its own history. Duplicating a plan starts a fresh history. Changing assumptions recalculates the comparison baseline.
+
+[Recovery planner](https://salesbrainy.com/tools/outbound/#recovery-planner) models phone, email and LinkedIn together. The standard overview remains phone-only. For each future close month the model uses reported meetings if available, then falls back to scheduled volume and planned rates. It assumes zero opening pipeline. Only new activity that can close this year contributes incremental revenue. The proposed mix prioritizes revenue per touch under independent caps, assuming equal effort and no overlap or saturation. It is an expectation, not a probability of success.
+
+POST the numerical plan with mode set to "recovery", elapsed (0 to 12) and integer callLimit, emailLimit and socialLimit (current volume through 2000). The API returns per-channel gains for one extra daily touch per productive rep. Monthly results and plan names stay in the browser. Download the CSV before clearing browser storage.

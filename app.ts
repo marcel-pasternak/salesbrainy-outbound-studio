@@ -48,7 +48,13 @@ const start = {
 type Params = typeof start;
 type Field = [string, string, number, number?];
 type Data = Record<string, number>;
-type Plan = { name: string; data: Data; risk?: Data };
+type Plan = {
+  name: string;
+  data: Data;
+  risk?: Data;
+  actuals?: Actual[];
+  limits?: Data;
+};
 const funnel = [
   "Calls",
   "Connections",
@@ -125,6 +131,27 @@ try {
     saved.plans.every((p: Plan) => typeof p.name === "string" && valid(p.data))
   ) {
     plans = saved.plans;
+    if (out)
+      for (const p of plans) {
+        if (
+          !Array.isArray(p.actuals) ||
+          p.actuals.length > 12 ||
+          !p.actuals.every(
+            (a) =>
+              a &&
+              ["touches", "held", "revenue"].every((k) => {
+                const v = a[k as keyof Actual];
+                return (
+                  Number.isFinite(v) &&
+                  v >= 0 &&
+                  v <= 1e12 &&
+                  (k === "revenue" || Number.isInteger(v))
+                );
+              }),
+          )
+        )
+          delete p.actuals;
+      }
     if (Number.isInteger(saved.active) && plans[saved.active])
       active = saved.active;
   }
@@ -149,7 +176,15 @@ const tabs = [
   "Overview",
   out ? "Assumptions" : cap ? "Hiring plan" : "Cohort inputs",
   out ? "Monthly forecast" : cap ? "Monthly capacity" : "Stage analysis",
-  ...(out ? ["Compare", "Target planner", "Risk analysis"] : []),
+  ...(out
+    ? [
+        "Compare",
+        "Target planner",
+        "Risk analysis",
+        "Plan vs actuals",
+        "Recovery planner",
+      ]
+    : []),
   "My plans",
 ];
 const slug = (s: string) => s.toLowerCase().replaceAll(" ", "-");
@@ -244,11 +279,21 @@ const paths = [
   "M4 20V9h6v11zM14 20V4h6v16z",
   "M12 3a9 9 0 1 0 .1 0M12 7a5 5 0 1 0 .1 0M12 12l9-9",
   "M2 19h20M3 16v-2m4 2V9m5 7V4m5 12V8m4 8v-3",
+  "M3 4v16h18M6 13l4-4 4 3 6-7M6 17h14",
+  "M3 19l7-9 4 5 7-11M14 4h7v7",
   "M3 5h7l3 3h8v12H3z",
 ];
 function menuLink(t: string, i: number) {
   const group =
-    i === 0 ? "Planning" : i === 3 ? "Analysis" : i === 6 ? "Library" : "";
+    i === 0
+      ? "Planning"
+      : i === 3
+        ? "Analysis"
+        : i === 6
+          ? "Execution"
+          : i === 8
+            ? "Library"
+            : "";
   return (
     (group ? '<span class="navLabel">' + group + "</span>" : "") +
     '<a href="#' +
@@ -294,6 +339,12 @@ if (out) {
   });
   $("space").addEventListener("input", (event) => {
     const form = (event.target as HTMLInputElement).form;
+    if (form?.id === "recover") {
+      executionCache.delete(plans[active]);
+      $("options").textContent =
+        "Limits changed. Calculate options to refresh the mix.";
+      return;
+    }
     if (form?.id !== "simulation") return;
     $("export").textContent = "Export CSV";
     cacheRisk.delete(plans[active]);
@@ -491,7 +542,258 @@ async function runRisk(form: HTMLFormElement) {
   }
 }
 
+type Actual = { touches: number; held: number; revenue: number };
+type Capacity = {
+  eligibleMonths: number;
+  productiveDays: number;
+  futureRevenue: number;
+  maximumLift: number;
+  channels: { channel: string; base: number; limit: number; lift: number }[];
+};
+const executionCache = new WeakMap<Plan, { key: string; result: Capacity }>();
+function execution(p: Plan) {
+  const d = p.data,
+    a = p.actuals ?? [],
+    elapsed = a.length;
+  const risk = Object.fromEntries(
+    riskFields.map(([k, , initial]) => [k, p.risk?.[k] ?? initial]),
+  );
+  const base = [d.calls, risk.emails, risk.social];
+  const schedule = forecast(d as Params);
+  const booked =
+    (d.calls * d.connect * d.book +
+      risk.emails * risk.reply * risk.emailBook +
+      risk.social * risk.accept * risk.socialBook) /
+    10000;
+  const value = (d.qualify * d.win * d.deal) / 10000;
+  const held = schedule.map(
+    (m) => (m.productive * d.days * booked * d.show) / 100,
+  );
+  const rows = schedule.map((m, i) => {
+    const source = i - d.lag;
+    const projected = (a[source]?.held ?? held[source] ?? 0) * value;
+    return {
+      touches: m.productive * d.days * add(base),
+      held: held[i],
+      revenue: (held[source] ?? 0) * value,
+      expected: a[i]?.revenue ?? projected,
+    };
+  });
+  const closed = add(a.map((x) => x.revenue)),
+    expected = add(rows.map((x) => x.expected));
+  const planned = add(rows.slice(0, elapsed).map((x) => x.revenue));
+  const pending = add(
+    rows.slice(elapsed, elapsed + d.lag).map((x) => x.expected),
+  );
+  const gap = Math.max(0, d.target - expected);
+  const body = {
+    ...Object.fromEntries(fields.map(([k]) => [k, d[k]])),
+    ...risk,
+    mode: "recovery",
+    elapsed,
+  };
+  return {
+    a,
+    elapsed,
+    base,
+    rows,
+    closed,
+    planned,
+    expected,
+    gap,
+    pending,
+    body,
+  };
+}
+function summaryCards(p: Plan) {
+  const x = execution(p);
+  return (
+    '<div class="cards">' +
+    card(
+      "Closed revenue",
+      short(x.closed),
+      x.elapsed + " of 12 months logged",
+    ) +
+    card(
+      "Vs plan to date",
+      x.elapsed ? usd(x.closed - x.planned) : "—",
+      "Planned " + usd(x.planned),
+    ) +
+    card(
+      "Year-end outlook",
+      short(x.expected),
+      pct(ratio(x.expected, p.data.target)) + " of target",
+    ) +
+    card("Remaining gap", short(x.gap), "Target " + short(p.data.target)) +
+    "</div>"
+  );
+}
+const metrics = ["touches", "held", "revenue"] as const;
+function tracker(p: Plan) {
+  const x = execution(p),
+    n = x.elapsed;
+  const next = Math.min(11, n);
+  const options = x.rows
+    .slice(0, n + 1)
+    .map(
+      (_, i) =>
+        '<option value="' +
+        i +
+        '" ' +
+        (i === next ? "selected" : "") +
+        ">M" +
+        (i + 1) +
+        (i < n ? " · Edit" : " · New") +
+        "</option>",
+    )
+    .join("");
+  return (
+    summaryCards(p) +
+    `<section class="logbook"><div class="row"><h2>Monthly check-in</h2>${btn("tab:7", "Plan recovery")}</div>
+ <p>Enter completed months in order. Include all three channels. These results stay in this browser.</p>
+ <form id="logMonth"><label>Month<select id="period" name="period">${options}</select></label>
+ ${metrics.map((k, i) => "<label>" + ["Total touches", "Meetings held", "Won revenue ($)"][i] + '<input type="number" required min="0" max="1000000000000" step="' + (i === 2 ? "0.01" : "1") + '" name="' + k + '" value="' + esc(String(x.a[next]?.[k] ?? "")) + '"></label>').join("")}
+ <button class="primary">Save month</button></form>
+ ${n ? btn("undoMonth", "Remove M" + n) : ""}</section>
+ <section><div class="row"><h2>Plan vs actuals by month</h2><a href="#risk-analysis">Channel inputs</a></div>
+ ${table(
+   ["Month", "Touches", "Held", "Plan", "Actual", "Variance", "Outlook"],
+   x.rows.map((r, i) => {
+     const a = x.a[i];
+     return [
+       "M" + (i + 1),
+       a ? num(a.touches) : "—",
+       a ? num(a.held) : "—",
+       usd(r.revenue),
+       a ? usd(a.revenue) : "—",
+       a ? usd(a.revenue - r.revenue) : "—",
+       usd(r.expected),
+     ];
+   }),
+ )}
+ <p>Plan uses current assumptions. Outlook combines closed revenue, reported meetings still inside the sales cycle and planned future activity. No opening pipeline.</p></section>`
+  );
+}
+function recoveryView(p: Plan) {
+  const x = execution(p),
+    d = p.data,
+    limits = ["callLimit", "emailLimit", "socialLimit"];
+  const cached = executionCache.get(p);
+  return (
+    summaryCards(p) +
+    `<div class="riskPane"><section class="riskIntro"><h2>Daily limits per rep</h2>
+ <p>Set the maximum volume your team can sustain. Current volumes are the minimum.</p>
+ <form id="recover"><div class="riskFields">${limits.map((k, i) => "<label>" + ["Calls", "Emails", "LinkedIn messages"][i] + '<input type="number" name="' + k + '" required min="' + x.base[i] + '" max="2000" step="1" value="' + esc(String(Math.max(x.base[i], p.limits?.[k] ?? Math.min(2000, x.base[i] + [20, 30, 10][i])))) + '"></label>').join("")}</div>
+ <div class="run"><button class="primary">Calculate options</button><small>Only plan inputs, limits and month count go to the server.</small></div></form>
+ <div class="costline">${row("Completed months", num(x.elapsed))}${row("Sales cycle", num(d.lag) + " mo")}${row("From past meetings", usd(x.pending))}</div><br>${btn("tab:6", "Update actuals")}</section>
+ <div id="options" aria-live="polite">${cached?.key === JSON.stringify(x.body) && cached ? recommend(p, cached.result) : panel("What can still close?", '<div class="big">' + Math.max(0, 12 - x.elapsed - d.lag) + " months</div>" + track((100 * Math.max(0, 12 - x.elapsed - d.lag)) / 12) + "<p>New activity needs " + d.lag + " months to close. Calculate the extra daily volume needed to cover " + usd(x.gap) + ' before year end.</p><a href="#risk-analysis">Review channel rates</a>')}</div></div>`
+  );
+}
+function recommend(p: Plan, r: Capacity) {
+  const x = execution(p);
+  const gap = Math.max(
+    0,
+    p.data.target - x.closed - x.pending - r.futureRevenue,
+  );
+  let left = gap;
+  const mix = r.channels.map((c) => c.base);
+  const ordered = r.channels
+    .map((_, i) => i)
+    .sort((a, b) => r.channels[b].lift - r.channels[a].lift);
+  for (const i of ordered) {
+    const c = r.channels[i];
+    if (c.lift <= 0 || left < 0.005) continue;
+    const delta = Math.min(c.limit - c.base, Math.ceil((left - 1e-8) / c.lift));
+    mix[i] += delta;
+    left -= delta * c.lift;
+  }
+  const lift = add(
+    mix.map((n, i) => (n - r.channels[i].base) * r.channels[i].lift),
+  );
+  const title =
+    gap < 0.005
+      ? "On track at current volume"
+      : left > 0.005
+        ? "Capacity falls short by " + usd(left)
+        : "Daily mix to reach target";
+  return (
+    panel(
+      title,
+      '<div class="big">' +
+        usd(x.expected + lift) +
+        "</div>" +
+        track(ratio(x.expected + lift, p.data.target) ?? 0) +
+        row("Expected uplift", usd(lift)) +
+        table(
+          ["Per rep", "Now", "Proposed", "Limit"],
+          r.channels.map((c, i) => [
+            esc(c.channel),
+            num(c.base),
+            num(mix[i]),
+            num(c.limit),
+          ]),
+        ) +
+        "<p>Highest expected revenue per touch first. Assumes distinct prospects, constant conversion rates and equal effort per touch. " +
+        num(r.eligibleMonths) +
+        " months of new activity can close this year.</p>",
+    ) +
+    panel(
+      "One channel at a time",
+      table(
+        ["Channel", "Extra / day needed", "Max uplift"],
+        r.channels.map((c) => [
+          esc(c.channel),
+          gap < 0.005
+            ? "0"
+            : c.lift > 0 && gap <= (c.limit - c.base) * c.lift + 0.00001
+              ? num(Math.ceil((gap - 1e-8) / c.lift))
+              : "Over limit",
+          usd(c.lift * (c.limit - c.base)),
+        ]),
+      ) +
+        "<p>At all three limits, the maximum modeled uplift is " +
+        usd(r.maximumLift) +
+        ".</p>",
+    )
+  );
+}
+async function calculateOptions(form: HTMLFormElement) {
+  const p = plans[active],
+    x = execution(p),
+    output = $("options");
+  const limits = Object.fromEntries(
+    Array.from(new FormData(form), ([k, v]) => [k, Number(v)]),
+  );
+  p.limits = limits;
+  save();
+  executionCache.delete(p);
+  output.textContent = "Checking capacity…";
+  const controls = form.querySelectorAll("input,button");
+  controls.forEach((c) => ((c as HTMLInputElement).disabled = true));
+  try {
+    const res = await fetch("/api/outbound/", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ...x.body, ...limits }),
+      signal: AbortSignal.timeout(15000),
+    });
+    if (!res.ok) throw Error();
+    const result: Capacity = await res.json();
+    if (!form.isConnected) return;
+    output.innerHTML = recommend(p, result);
+    executionCache.set(p, { key: JSON.stringify(x.body), result });
+    output.scrollIntoView({ block: "nearest" });
+  } catch {
+    output.textContent =
+      "Could not calculate options. Check your limits and retry.";
+  } finally {
+    controls.forEach((c) => ((c as HTMLInputElement).disabled = false));
+  }
+}
+
 function outbound(d: Data) {
+  if (page === 6) return tracker(plans[active]);
+  if (page === 7) return recoveryView(plans[active]);
   if (page === 5) return riskPage(d);
   const { m, sum, revenue, pipeline, cost, meetings } = totals(d);
   const { gap, attainment, requiredReps } = solve(d as Params);
@@ -614,7 +916,7 @@ function outbound(d: Data) {
   ];
   return `<div class="cards">${card("Expected revenue", short(revenue), "Closed within 12 months")}${card("Pipeline created", short(pipeline), num(sum("opportunities")) + " opportunities")}${card("Meetings held", num(meetings), num(sum("booked")) + " booked")}${card("Team cost", short(cost), m[11].headcount + " reps by month 12")}</div>
  <div class="split"><section><div class="row"><h2>Monthly outlook</h2><select id="metric" aria-label="Chart metric">${["revenue", "pipeline", "meetings"].map((k) => '<option value="' + k + '" ' + (metric === k ? "selected" : "") + ">" + k[0].toUpperCase() + k.slice(1) + "</option>").join("")}</select></div>
- ${chart(seriesA, seriesB, names, metric === "meetings" ? num : short)}</section>${panel("Target attainment", target + "<br>" + btn("tab:4", "Plan from target") + " " + btn("tab:5", "Run simulation", true))}</div>
+ ${chart(seriesA, seriesB, names, metric === "meetings" ? num : short)}</section>${panel("Target attainment", target + "<br>" + btn("tab:4", "Plan from target") + " " + btn("tab:5", "Run simulation", true) + " " + btn("tab:6", "Log results"))}</div>
  <div class="grid">${panel("Annual funnel", funnelNums.map((v, i) => '<div class="progress">' + row(funnel[i], num(v)) + track(i ? (ratio(v, funnelNums[i - 1]) ?? 0) : 100) + "<small>" + (i ? pct(ratio(v, funnelNums[i - 1])) + " of " + funnel[i - 1].toLowerCase() : "Total activity") + "</small></div>").join(""))}
  ${panel(
    "Operating assumptions",
@@ -794,6 +1096,18 @@ $("space").onclick = (e) => {
   const b = (e.target as Element).closest<HTMLElement>("[data-do]");
   if (!b) return;
   const [action, n] = b.dataset.do!.split(":");
+  if (out && action === "undoMonth") {
+    const a = plans[active].actuals;
+    if (
+      a?.length &&
+      confirm("Remove the most recent monthly results from this plan?")
+    ) {
+      a.pop();
+      save();
+      render();
+    }
+    return;
+  }
   if (action === "tab") go(+n);
   else if (action === "month") {
     month = +n;
@@ -806,6 +1120,14 @@ $("space").onclick = (e) => {
 };
 document.addEventListener("change", (e) => {
   const el = e.target as HTMLSelectElement;
+  if (out && el.id === "period") {
+    const a = plans[active].actuals?.[Number(el.value)];
+    for (const k of metrics)
+      (el.form!.elements.namedItem(k) as HTMLInputElement).value = String(
+        a?.[k] ?? "",
+      );
+    return;
+  }
   if (el.id === "active") {
     active = +el.value;
     save();
@@ -823,6 +1145,25 @@ document.addEventListener("change", (e) => {
 $("space").addEventListener("submit", (e) => {
   e.preventDefault();
   const form = e.target as HTMLFormElement;
+  if (out && form.id === "recover") {
+    void calculateOptions(form);
+    return;
+  }
+  if (out && form.id === "logMonth") {
+    const data = new FormData(form),
+      p = plans[active],
+      a = (p.actuals ??= []),
+      i = Number(data.get("period"));
+    if (i < 0 || i > a.length || i >= 12 || !Number.isInteger(i)) return;
+    a[i] = {
+      touches: Number(data.get("touches")),
+      held: Number(data.get("held")),
+      revenue: Number(data.get("revenue")),
+    };
+    save();
+    render();
+    return;
+  }
   if (out && form.id === "simulation") {
     void runRisk(form);
     return;
@@ -854,6 +1195,37 @@ $("export").onclick = () => {
     "Input,Value",
     ...fields.map(([k, label]) => label + "," + d[k]),
   ];
+  if (out && (page === 6 || page === 7)) {
+    const p = plans[active],
+      x = execution(p);
+    lines.splice(
+      0,
+      lines.indexOf(""),
+      "Month,Touches,Held,Planned revenue,Actual revenue,Outlook",
+      ...x.rows.map((r, i) =>
+        [
+          i + 1,
+          x.a[i]?.touches,
+          x.a[i]?.held,
+          r.revenue,
+          x.a[i]?.revenue,
+          r.expected,
+        ].join(","),
+      ),
+    );
+    lines.push(
+      ...riskFields.map(([k, , initial]) => k + "," + (p.risk?.[k] ?? initial)),
+    );
+    const cached = executionCache.get(p);
+    if (page === 7 && cached?.key === JSON.stringify(x.body) && cached)
+      lines.push(
+        "",
+        "Channel,Current,Limit,Revenue per extra daily touch",
+        ...cached.result.channels.map((c) =>
+          [c.channel, c.base, c.limit, c.lift].join(","),
+        ),
+      );
+  }
   if (out && page === 3 && plans[compare]) {
     const second = forecast(plans[compare].data as Params);
     lines.push(

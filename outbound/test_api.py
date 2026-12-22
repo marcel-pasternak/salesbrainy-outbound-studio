@@ -68,3 +68,18 @@ def test_mix():
     assert sum(proposed["daily"])==120
     assert proposed["lift"]>0
     assert all(abs(n-base)<=base//5 for n,base in zip(proposed["daily"],[50,50,20]))
+
+
+def test_recovery_capacity():
+    opts = dict(mode="recovery", elapsed=3, callLimit=70, emailLimit=20, socialLimit=10)
+    r = post(**opts, reps=1, hires=0, lag=2)
+    assert r["eligibleMonths"] == 7
+    assert r["productiveDays"] == 140
+    assert r["futureRevenue"] == pytest.approx(84000)
+    assert r["channels"][0]["lift"] == pytest.approx(1680)
+    assert r["maximumLift"] == pytest.approx(20*1680 + 20*840 + 10*1260)
+    assert post(**opts, lag=9)["maximumLift"] == 0
+    assert post(**opts, win=0)["maximumLift"] == 0
+    assert post(**{**opts, "elapsed": 0})["futureRevenue"] == pytest.approx(1144000)
+    for bad in (dict(callLimit=49), dict(elapsed=13), dict(elapsed=True), dict(actuals=[1])):
+        assert client.post(url, json={**sample, **opts, **bad}).status_code == 422

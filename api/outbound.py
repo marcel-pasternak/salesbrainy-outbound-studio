@@ -1,4 +1,6 @@
+from typing import Union
 from fastapi import FastAPI, Request
+from outbound.recovery import Recovery, recovery
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from outbound.analysis import Plan, analyze
@@ -28,8 +30,13 @@ def schema():
 
 @app.post("/api/outbound", include_in_schema=False)
 @app.post("/api/outbound/")
-def forecast(plan: Plan):
+def forecast(plan: Union[Recovery, Plan]):
     """Run 10,000 seeded trials over eligible outbound touches."""
+    if isinstance(plan, Recovery):
+        try:
+            return recovery(plan)
+        except ValueError:
+            return JSONResponse({"error": "Limits below baseline"}, status_code=422)
     return analyze(plan)
 
 
