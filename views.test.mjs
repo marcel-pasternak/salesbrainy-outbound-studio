@@ -29,6 +29,12 @@ test("Sample plan and all workspace views render", async () => {
     location.hash = "#" + page;
     events.hashchange();
     assert.doesNotMatch(nodes.space.innerHTML, /NaN|undefined|Infinity/);
+    assert.match(nodes.space.innerHTML, /<h1>/);
+    assert.ok(nodes.active.innerHTML.includes("option"));
+    if (page === "risk-analysis") {
+      assert.match(nodes.space.innerHTML, /\$1,144,000/);
+      assert.match(nodes.space.innerHTML, /Live estimate/);
+    }
     assert.ok(nodes.space.innerHTML.length > 240);
   }
 });

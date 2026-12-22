@@ -201,15 +201,15 @@ const totals = (p: Data) => {
   };
 };
 const riskFields = [
-  ["emails", "Emails per rep per day", 0, 2000, 1],
+  ["emails", "Daily emails per rep", 0, 2000, 1],
   ["reply", "Positive replies (%)", 3, 100, 0.01],
   ["emailBook", "Replies booked (%)", 20, 100, 0.01],
-  ["social", "LinkedIn messages per rep per day", 0, 2000, 1],
-  ["accept", "Positive LinkedIn replies (%)", 6, 100, 0.01],
-  ["socialBook", "LinkedIn replies booked (%)", 15, 100, 0.01],
+  ["social", "Daily messages per rep", 0, 2000, 1],
+  ["accept", "Positive replies (%)", 6, 100, 0.01],
+  ["socialBook", "Replies booked (%)", 15, 100, 0.01],
   ["margin", "Gross margin (%)", 80, 100, 0.01],
-  ["overhead", "Other acquisition costs per month ($)", 0, 1e8, 0.01],
-  ["volatility", "Response uncertainty (± relative %)", 20, 50, 0.01],
+  ["overhead", "Other costs / month ($)", 0, 1e8, 0.01],
+  ["volatility", "Rate variation (±%)", 20, 50, 0.01],
 ] as const;
 type RiskResult = {
   allocation: { daily: number[]; lift: number };
@@ -237,6 +237,119 @@ type RiskResult = {
   sensitivity: { channel: string; stage: string; lift: number }[];
 };
 const cacheRisk = new WeakMap<Plan, { key: string; result: RiskResult }>();
+const paths = [
+  "M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z",
+  "M3 6h5m4 0h9M3 17h10m4 0h4M8 3v6h4V3zM13 14v6h4v-6z",
+  "M3 3v17h18M7 15l4-5 4 2 6-8",
+  "M4 20V9h6v11zM14 20V4h6v16z",
+  "M12 3a9 9 0 1 0 .1 0M12 7a5 5 0 1 0 .1 0M12 12l9-9",
+  "M2 19h20M3 16v-2m4 2V9m5 7V4m5 12V8m4 8v-3",
+  "M3 5h7l3 3h8v12H3z",
+];
+function menuLink(t: string, i: number) {
+  const group =
+    i === 0 ? "Planning" : i === 3 ? "Analysis" : i === 6 ? "Library" : "";
+  return (
+    (group ? '<span class="navLabel">' + group + "</span>" : "") +
+    '<a href="#' +
+    slug(t) +
+    '" ' +
+    (page === i ? 'aria-current="page"' : "") +
+    '><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="' +
+    paths[i] +
+    '"/></svg>' +
+    t +
+    "</a>"
+  );
+}
+function workspaceTitle() {
+  return (
+    '<div class="title"><h1>' +
+    tabs[page] +
+    '</h1><div class="actions"><small>12 months · USD</small>' +
+    (page === 0
+      ? btn("tab:1", "Edit inputs") + btn("tab:5", "Analyze risk", true)
+      : page === 5
+        ? '<a href="#assumptions">Edit phone plan</a>'
+        : "") +
+    "</div></div>"
+  );
+}
+function toggleRail(open: boolean) {
+  $("rail").classList[open ? "add" : "remove"]("expanded");
+  $("menuToggle").setAttribute("aria-expanded", String(open));
+}
+if (out) {
+  $("skipDesk").onclick = (e) => {
+    e.preventDefault();
+    toggleRail(false);
+    $("space").focus();
+  };
+  $("menuToggle").onclick = () =>
+    toggleRail($("menuToggle").getAttribute("aria-expanded") !== "true");
+  $("clone").onclick = () => promptPlan("duplicate");
+  $("nav").onclick = () => toggleRail(false);
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape") toggleRail(false);
+  });
+  $("space").addEventListener("input", (event) => {
+    const form = (event.target as HTMLInputElement).form;
+    if (form?.id !== "simulation") return;
+    $("export").textContent = "Export CSV";
+    cacheRisk.delete(plans[active]);
+    const values = Object.fromEntries(new FormData(form).entries());
+    if (form.querySelector("input:invalid")) {
+      $("riskOutput").innerHTML =
+        '<p role="alert">Check the highlighted values.</p>';
+      return;
+    }
+    const extra = Object.fromEntries(
+      Object.entries(values).map(([k, v]) => [k, Number(v)]),
+    );
+    plans[active].risk = extra;
+    save();
+    $("riskOutput").innerHTML = baselineView(plans[active].data, extra);
+  });
+}
+function baselineView(d: Data, extra: Data = {}) {
+  const months = forecast(d as Params);
+  const perDay = [
+    d.calls * d.connect * d.book,
+    (extra.emails ?? 0) * (extra.reply ?? 3) * (extra.emailBook ?? 20),
+    (extra.social ?? 0) * (extra.accept ?? 6) * (extra.socialBook ?? 15),
+  ].map((v) => (v * d.show * d.qualify * d.win * d.deal) / 1e10);
+  let cumulative = 0;
+  const curve = [
+    0,
+    ...months.map((_, i) => {
+      const source = months[i - d.lag];
+      cumulative += (source?.productive ?? 0) * d.days * add(perDay);
+      return cumulative;
+    }),
+  ];
+  const peak = Math.max(1, cumulative, d.target) * 1.12;
+  const y = (v: number) => 190 - (184 * v) / peak;
+  const points = curve.map((v, i) => i * 50 + "," + y(v)).join(" ");
+  const days = add(
+    months.slice(0, Math.max(0, 12 - d.lag)).map((m) => m.productive * d.days),
+  );
+  const spend = add(months.map((m) => m.spend)) + 12 * (extra.overhead ?? 0);
+  return `<section class="live"><div class="row"><h2>Revenue forecast</h2><span class="liveLabel">Live estimate</span></div>
+ <div class="readout"><strong>${usd(cumulative)}</strong><small>${d.target ? pct(ratio(cumulative, d.target)) + " of " + usd(d.target) : "No target set"}</small></div>
+ <div class="curve"><svg viewBox="0 0 600 200" preserveAspectRatio="none" role="img" aria-label="Cumulative revenue over 12 months compared with annual target">
+ <defs><linearGradient id="tintGraph" x2="0" y2="1"><stop stop-color="var(--accent)" stop-opacity=".2"/><stop offset="1" stop-color="var(--accent)" stop-opacity=".01"/></linearGradient></defs>
+ ${[6, 52, 98, 144, 190].map((n) => '<path d="M0 ' + n + 'h600" stroke="var(--rule)"/>').join("")}
+ <polygon points="0,190 ${points} 600,190" fill="url(#tintGraph)"/>
+ <path d="M0 ${y(d.target)}H600" stroke="var(--ink-2)" stroke-width="1.5" stroke-dasharray="6 5"/>
+ <polyline points="${points}" stroke="var(--accent)" stroke-width="3" fill="none" stroke-linejoin="round"/>
+ ${curve.map((v, i) => '<circle cx="' + i * 50 + '" cy="' + y(v) + '" r="3.6" stroke="var(--accent)" fill="var(--surface)" stroke-width="2"><title>Month ' + i + " · " + usd(v) + "</title></circle>").join("")}</svg>
+ <div class="row"><small>Start</small>${[3, 6, 9, 12].map((i) => "<small>M" + i + "</small>").join("")}</div></div>
+ <div class="key"><span>Expected revenue</span><span>Annual target</span></div></section>
+ <section><h2>Revenue by channel</h2>${perDay.map((v, i) => '<div class="channel">' + row(["Phone", "Email", "LinkedIn"][i], usd(days * v)) + track(ratio(days * v, cumulative) ?? 0) + "</div>").join("")}
+ <div class="costline">${row("Annual acquisition spend", usd(spend))}</div></section>
+ <p class="footnote">This estimate uses base rates. Run the simulation for probabilities and cost per win.</p>`;
+}
+
 function riskPage(d: Data) {
   const plan = plans[active];
   const inputs = riskFields.map(
@@ -245,14 +358,15 @@ function riskPage(d: Data) {
   );
   const saved = cacheRisk.get(plan);
   const current = saved?.key === JSON.stringify(d) ? saved.result : null;
-  return `<section class="riskIntro"><h2>Will this plan reach ${usd(d.target)}?</h2>
- <p>The phone plan starts with ${num(d.reps)} reps making ${num(d.calls)} calls a day. It assumes ${pct(d.win)} of qualified opportunities close at ${usd(d.deal)} per deal. <a href="#assumptions">Change phone assumptions</a></p>
- <form id="simulation">
- <details ${current ? "" : "open"}><summary>Channels and cost assumptions</summary><p>Add only distinct prospects. Assign each prospect to one channel. The model assumes the team can handle this volume and shares attendance, qualification and win rates across channels.</p>
- <div class="riskFields">${inputs.join("")}</div></details>
- <div class="row run"><button class="primary">Run 10,000 simulations</button><small>Only numeric assumptions go to the server. Your plan name stays here.</small></div>
- </form></section>
- <div id="riskOutput" aria-live="polite">${current ? riskReport(current, d) : "<p>Run a simulation to see the range of outcomes, cost per win and conversion opportunities.</p>"}</div>`;
+  return `<div class="riskPane"><section class="riskIntro">
+  <div class="row"><h2>Simulation inputs</h2></div>
+  <div class="phoneLine">${row("Daily calls per rep", num(d.calls))}${row("Connect rate", pct(d.connect))}${row("Deal size", usd(d.deal))}</div>
+  <form id="simulation">
+  ${["Email", "LinkedIn", "Economics & uncertainty"].map((name, i) => "<fieldset><legend>" + name + '</legend><div class="riskFields">' + inputs.slice(i * 3, i * 3 + 3).join("") + "</div></fieldset>").join("")}
+  <details><summary>Model assumptions</summary><p>Use distinct prospects in each channel. Attendance, qualification and win rates follow your phone plan. Activity is additive. Margin and uncertainty affect the simulation report, not base revenue.</p></details>
+  <div class="run"><button class="primary">Run 10,000 simulations</button><small>Only numeric inputs go to the server.</small></div>
+  </form></section>
+  <div id="riskOutput" aria-live="polite">${current ? riskReport(current, d) : baselineView(d, plan.risk)}</div></div>`;
 }
 function riskReport(r: RiskResult, d: Data) {
   const v = r.risk;
@@ -341,7 +455,7 @@ async function runRisk(form: HTMLFormElement) {
   $("export").textContent = "Export CSV";
   plan.risk = extra;
   save();
-  output.textContent = "Simulating 10,000 years of outbound activity…";
+  output.textContent = "Running 10,000 simulations…";
   form
     .querySelectorAll("input,button")
     .forEach((el) => ((el as HTMLInputElement).disabled = true));
@@ -546,12 +660,15 @@ function render() {
   const p = plans[active],
     d = p.data;
   if (compare === active || !plans[compare]) compare = active === 0 ? 1 : 0;
-  $("nav").innerHTML = tabs
-    .map(
-      (t, i) =>
-        `<a href="#${slug(t)}" class="${i === page ? "active" : ""}" ${i === page ? 'aria-current="page"' : ""}>${t}</a>`,
-    )
-    .join("");
+  if (out) $("active").innerHTML = opts(active);
+  $("nav").innerHTML = out
+    ? tabs.map(menuLink).join("")
+    : tabs
+        .map(
+          (t, i) =>
+            `<a href="#${slug(t)}" class="${i === page ? "active" : ""}" ${i === page ? 'aria-current="page"' : ""}>${t}</a>`,
+        )
+        .join("");
   const last = page === tabs.length - 1;
   $("export").textContent =
     out && page === 5 && cacheRisk.get(p)?.key === JSON.stringify(d)
@@ -574,8 +691,10 @@ function render() {
         "<p>Plans are stored on this device only. Clearing site data removes them. Export results before leaving a shared device.</p>",
     );
   $("space").innerHTML =
-    `<div class="title"><div><h2>${last ? "My plans" : page === 0 ? esc(p.name) : tabs[page]}</h2><p>${last ? "Create and revisit scenarios." : out ? "12-month forecast · USD · No opening pipeline" : cap ? "12-month workforce model · USD" : "Cohort comparison · Stage-by-stage conversion"}</p></div>
- ${last ? "" : '<div class="actions"><select id="active" aria-label="Current plan">' + opts(active) + "</select>" + btn("duplicate", "Duplicate") + (page === 0 ? btn("tab:1", "Edit inputs", true) : "") + "</div>"}</div>` +
+    (out
+      ? workspaceTitle()
+      : `<div class="title"><div><h2>${last ? "My plans" : page === 0 ? esc(p.name) : tabs[page]}</h2><p>${last ? "Create and revisit scenarios." : out ? "12-month forecast · USD · No opening pipeline" : cap ? "12-month workforce model · USD" : "Cohort comparison · Stage-by-stage conversion"}</p></div>
+ ${last ? "" : '<div class="actions"><select id="active" aria-label="Current plan">' + opts(active) + "</select>" + btn("duplicate", "Duplicate") + (page === 0 ? btn("tab:1", "Edit inputs", true) : "") + "</div>"}</div>`) +
     (last ? library() : page === 1 ? editor(d) : outbound(d));
 }
 function route() {
@@ -748,13 +867,20 @@ $("export").onclick = () => {
     );
   }
   if (out && page === 5) {
+    lines.push(
+      "",
+      "Simulation inputs,Value",
+      ...riskFields.map(
+        ([k, , initial]) => k + "," + (plans[active].risk?.[k] ?? initial),
+      ),
+    );
     const cached = cacheRisk.get(plans[active]);
     if (cached && cached.key === JSON.stringify(d)) {
       const r = cached.result;
       lines.push(
         "",
         "Risk analysis,Value",
-        ...riskFields.map(([k]) => k + "," + plans[active].risk?.[k]),
+
         ...Object.entries({ ...r, ...r.risk })
           .filter(([, v]) => typeof v === "number" || v === null)
           .map(([k, v]) => k + "," + (v ?? "N/A")),
