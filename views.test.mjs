@@ -23,7 +23,7 @@ test("Sample plan and all workspace views render", async () => {
   const pages = [...nodes.nav.innerHTML.matchAll(/href="#([^"]+)"/g)].map(
     (x) => x[1],
   );
-  assert.equal(pages.length, 6);
+  assert.equal(pages.length, 7);
   assert.match(nodes.space.innerHTML, /81.71%/);
   for (const page of pages) {
     location.hash = "#" + page;

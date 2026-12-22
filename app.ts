@@ -48,7 +48,7 @@ const start = {
 type Params = typeof start;
 type Field = [string, string, number, number?];
 type Data = Record<string, number>;
-type Plan = { name: string; data: Data };
+type Plan = { name: string; data: Data; risk?: Data };
 const funnel = [
   "Calls",
   "Connections",
@@ -149,7 +149,7 @@ const tabs = [
   "Overview",
   out ? "Assumptions" : cap ? "Hiring plan" : "Cohort inputs",
   out ? "Monthly forecast" : cap ? "Monthly capacity" : "Stage analysis",
-  ...(out ? ["Compare", "Target planner"] : []),
+  ...(out ? ["Compare", "Target planner", "Risk analysis"] : []),
   "My plans",
 ];
 const slug = (s: string) => s.toLowerCase().replaceAll(" ", "-");
@@ -200,7 +200,185 @@ const totals = (p: Data) => {
     meetings: sum("held"),
   };
 };
+const riskFields = [
+  ["emails", "Emails per rep per day", 0, 2000, 1],
+  ["reply", "Positive replies (%)", 3, 100, 0.01],
+  ["emailBook", "Replies booked (%)", 20, 100, 0.01],
+  ["social", "LinkedIn messages per rep per day", 0, 2000, 1],
+  ["accept", "Positive LinkedIn replies (%)", 6, 100, 0.01],
+  ["socialBook", "LinkedIn replies booked (%)", 15, 100, 0.01],
+  ["margin", "Gross margin (%)", 80, 100, 0.01],
+  ["overhead", "Other acquisition costs per month ($)", 0, 1e8, 0.01],
+  ["volatility", "Response uncertainty (± relative %)", 20, 50, 0.01],
+] as const;
+type RiskResult = {
+  allocation: { daily: number[]; lift: number };
+  risk: {
+    p10: number;
+    p50: number;
+    p90: number;
+    mean: number;
+    hit: number;
+    histogram: { low: number; high: number; count: number }[];
+  };
+  runs: number;
+  spend: number;
+  cac: number | null;
+  payback: number | null;
+  roi: number | null;
+  breakEven: number | null;
+  contribution: number;
+  channels: {
+    channel: string;
+    touches: number;
+    wins: number;
+    revenue: number;
+  }[];
+  sensitivity: { channel: string; stage: string; lift: number }[];
+};
+const cacheRisk = new WeakMap<Plan, { key: string; result: RiskResult }>();
+function riskPage(d: Data) {
+  const plan = plans[active];
+  const inputs = riskFields.map(
+    ([key, label, initial, max, step]) =>
+      `<label>${label}<input type="number" name="${key}" required min="0" max="${max}" step="${step}" value="${esc(String(plan.risk?.[key] ?? initial))}"></label>`,
+  );
+  const saved = cacheRisk.get(plan);
+  const current = saved?.key === JSON.stringify(d) ? saved.result : null;
+  return `<section class="riskIntro"><h2>Will this plan reach ${usd(d.target)}?</h2>
+ <p>The phone plan starts with ${num(d.reps)} reps making ${num(d.calls)} calls a day. It assumes ${pct(d.win)} of qualified opportunities close at ${usd(d.deal)} per deal. <a href="#assumptions">Change phone assumptions</a></p>
+ <form id="simulation">
+ <details ${current ? "" : "open"}><summary>Channels and cost assumptions</summary><p>Add only distinct prospects. Assign each prospect to one channel. The model assumes the team can handle this volume and shares attendance, qualification and win rates across channels.</p>
+ <div class="riskFields">${inputs.join("")}</div></details>
+ <div class="row run"><button class="primary">Run 10,000 simulations</button><small>Only numeric assumptions go to the server. Your plan name stays here.</small></div>
+ </form></section>
+ <div id="riskOutput" aria-live="polite">${current ? riskReport(current, d) : "<p>Run a simulation to see the range of outcomes, cost per win and conversion opportunities.</p>"}</div>`;
+}
+function riskReport(r: RiskResult, d: Data) {
+  const v = r.risk;
+  const max = Math.max(1, ...v.histogram.map((b) => b.count));
+  const top = r.sensitivity[0];
+  const dollars = (n: number | null) => (n === null ? "N/A" : usd(n));
+  return `<div class="cards">${card("Target reached", pct(v.hit), "Share of simulated years")}${card("Downside · P10", short(v.p10), "10th percentile")}${card("Median · P50", short(v.p50), "50th percentile")}${card("Upside · P90", short(v.p90), "90th percentile")}</div>
+ <div class="split"><section><h2>Revenue distribution</h2><p>Mean ${usd(v.mean)} across ${num(r.runs)} trials. Blue bands start at or above the target. A striped band crosses it.</p>
+ <div class="distribution">${v.histogram.map((b) => `<div class="bin"><small>${short(b.low)}${b.high === b.low ? "" : " – " + short(b.high)}</small><div><i class="${b.low >= d.target ? "over" : b.high > d.target ? "cross" : ""}" style="width:${(100 * b.count) / max}%"></i></div><b>${pct((100 * b.count) / r.runs)}</b></div>`).join("")}</div></section>
+ <section><h2>Acquisition economics</h2>${[
+   ["Annual spend", usd(r.spend)],
+   ["Cost per expected win", dollars(r.cac)],
+   ["Payback", r.payback === null ? "N/A" : num(r.payback) + " months"],
+   ["Break-even wins", r.breakEven === null ? "N/A" : num(r.breakEven)],
+   ["Contribution", usd(r.contribution)],
+   ["Return on spend", pct(r.roi)],
+ ]
+   .map(([l, x]) => '<div class="progress">' + row(l, x) + "</div>")
+   .join(
+     "",
+   )}<p>Uses base rates and one new customer per win. Payback assumes annual deal value earned evenly over 12 months.</p></section></div>
+ ${panel(
+   "Channel breakdown",
+   table(
+     ["Channel", "Eligible touches", "Expected wins", "Base revenue"],
+     r.channels.map((x) => [
+       esc(x.channel),
+       num(x.touches),
+       num(x.wins),
+       usd(x.revenue),
+     ]),
+   ) +
+     "<p>Eligible touches can close within 12 months after the sales cycle delay. The Overview tab remains phone-only.</p>",
+ )}
+ 
+  ${panel(
+    "Test a different channel mix",
+    r.allocation.lift > 0
+      ? "<p>At the same daily volume, this mix adds " +
+          usd(r.allocation.lift) +
+          " in expected annual revenue under the base rates.</p>" +
+          table(
+            ["Channel", "Daily per rep", "Suggested"],
+            r.channels.map((x, i) => [
+              esc(x.channel),
+              num(
+                [
+                  d.calls,
+                  plans[active].risk?.emails ?? 0,
+                  plans[active].risk?.social ?? 0,
+                ][i],
+              ),
+              num(r.allocation.daily[i]),
+            ]),
+          ) +
+          "<p>Each channel can change by up to 20%. This assumes equal effort per touch and stable conversion rates. Validate both before reallocating work.</p>"
+      : "<p>No higher-yield mix within ±20% of each channel’s current volume. Set daily activity for at least two channels to compare allocations.</p>",
+  )}
+  ${panel(
+    "What to test next",
+    top
+      ? `<p>Test ${esc(top.channel)} ${esc(top.stage)} first. A one percentage point increase would add ${usd(top.lift)} in expected revenue if other rates stay fixed.</p>` +
+          table(
+            ["Channel", "Stage", "Revenue lift per +1 pp"],
+            r.sensitivity.map((x) => [
+              esc(x.channel),
+              esc(x.stage),
+              usd(x.lift),
+            ]),
+          )
+      : "<p>No positive one-point improvement is available. Check volume, delay and conversion assumptions.</p>",
+  )}
+ <details><summary>How to read the simulation</summary><p>Each trial draws a response rate independently for each channel within your relative uncertainty range, capped at 100%. A rate of 8% with ±20% uncertainty varies between 6.4% and 9.6%. Outcomes then vary through independent wins at the combined conversion rate. Deal size stays fixed. The seed is fixed for repeatability. These estimates depend on your assumptions and are not calibrated against historical sales.</p></details>`;
+}
+async function runRisk(form: HTMLFormElement) {
+  const plan = plans[active],
+    key = JSON.stringify(plan.data);
+  const data = new FormData(form);
+  const extra = Object.fromEntries(
+    riskFields.map(([k]) => [k, Number(data.get(k))]),
+  );
+  const body = Object.fromEntries(fields.map(([k]) => [k, plan.data[k]]));
+
+  const output = $("riskOutput");
+  cacheRisk.delete(plan);
+  $("export").textContent = "Export CSV";
+  plan.risk = extra;
+  save();
+  output.textContent = "Simulating 10,000 years of outbound activity…";
+  form
+    .querySelectorAll("input,button")
+    .forEach((el) => ((el as HTMLInputElement).disabled = true));
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 30000);
+  try {
+    const res = await fetch("/api/outbound/", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ...body, ...extra }),
+      signal: controller.signal,
+    });
+    if (!res.ok) throw new Error(String(res.status));
+    const result: RiskResult = await res.json();
+    if (result.runs !== 10000 || !Number.isFinite(result.risk.hit))
+      throw new Error("Invalid response");
+    if (!form.isConnected) return;
+    output.innerHTML = riskReport(result, plan.data);
+    cacheRisk.set(plan, { key, result });
+    $("export").textContent = "Export analysis CSV";
+    form.querySelector("details")!.open = false;
+    output.scrollIntoView({ block: "start" });
+  } catch (e) {
+    output.textContent =
+      e instanceof Error && e.message === "422"
+        ? "Check the input ranges and try again."
+        : "Simulation unavailable. Check your connection and retry. Your local plan is still available.";
+  } finally {
+    clearTimeout(timeout);
+    form
+      .querySelectorAll("input,button")
+      .forEach((el) => ((el as HTMLInputElement).disabled = false));
+  }
+}
+
 function outbound(d: Data) {
+  if (page === 5) return riskPage(d);
   const { m, sum, revenue, pipeline, cost, meetings } = totals(d);
   const { gap, attainment, requiredReps } = solve(d as Params);
   const target = `<div class="big">${pct(attainment)}</div>${track(attainment ?? 0)}${row("Annual target", usd(d.target))}
@@ -322,7 +500,7 @@ function outbound(d: Data) {
   ];
   return `<div class="cards">${card("Expected revenue", short(revenue), "Closed within 12 months")}${card("Pipeline created", short(pipeline), num(sum("opportunities")) + " opportunities")}${card("Meetings held", num(meetings), num(sum("booked")) + " booked")}${card("Team cost", short(cost), m[11].headcount + " reps by month 12")}</div>
  <div class="split"><section><div class="row"><h2>Monthly outlook</h2><select id="metric" aria-label="Chart metric">${["revenue", "pipeline", "meetings"].map((k) => '<option value="' + k + '" ' + (metric === k ? "selected" : "") + ">" + k[0].toUpperCase() + k.slice(1) + "</option>").join("")}</select></div>
- ${chart(seriesA, seriesB, names, metric === "meetings" ? num : short)}</section>${panel("Target attainment", target + "<br>" + btn("tab:4", "Plan from target"))}</div>
+ ${chart(seriesA, seriesB, names, metric === "meetings" ? num : short)}</section>${panel("Target attainment", target + "<br>" + btn("tab:4", "Plan from target") + " " + btn("tab:5", "Run simulation", true))}</div>
  <div class="grid">${panel("Annual funnel", funnelNums.map((v, i) => '<div class="progress">' + row(funnel[i], num(v)) + track(i ? (ratio(v, funnelNums[i - 1]) ?? 0) : 100) + "<small>" + (i ? pct(ratio(v, funnelNums[i - 1])) + " of " + funnel[i - 1].toLowerCase() : "Total activity") + "</small></div>").join(""))}
  ${panel(
    "Operating assumptions",
@@ -375,6 +553,10 @@ function render() {
     )
     .join("");
   const last = page === tabs.length - 1;
+  $("export").textContent =
+    out && page === 5 && cacheRisk.get(p)?.key === JSON.stringify(d)
+      ? "Export analysis CSV"
+      : "Export CSV";
   const library = () =>
     panel(
       "Saved on this browser",
@@ -481,7 +663,7 @@ function promptPlan(action: string, i = active) {
     }
     const data = { ...(fresh ? examples[0] : plans[i]).data };
     if (action === "solve") data.reps = solve(data as Params).requiredReps!;
-    plans.push({ name: value, data });
+    plans.push({ name: value, data, risk: fresh ? undefined : plans[i].risk });
     openPlan(plans.length - 1);
     if (fresh) go(1);
   };
@@ -522,6 +704,10 @@ document.addEventListener("change", (e) => {
 $("space").addEventListener("submit", (e) => {
   e.preventDefault();
   const form = e.target as HTMLFormElement;
+  if (out && form.id === "simulation") {
+    void runRisk(form);
+    return;
+  }
   const values = new FormData(form);
   if (form.id === "goal") {
     plans[active].data.target = Number(values.get("goal"));
@@ -560,6 +746,31 @@ $("export").onclick = () => {
       "Input,Comparison value",
       ...fields.map(([k, label]) => label + "," + plans[compare].data[k]),
     );
+  }
+  if (out && page === 5) {
+    const cached = cacheRisk.get(plans[active]);
+    if (cached && cached.key === JSON.stringify(d)) {
+      const r = cached.result;
+      lines.push(
+        "",
+        "Risk analysis,Value",
+        ...riskFields.map(([k]) => k + "," + plans[active].risk?.[k]),
+        ...Object.entries({ ...r, ...r.risk })
+          .filter(([, v]) => typeof v === "number" || v === null)
+          .map(([k, v]) => k + "," + (v ?? "N/A")),
+        "",
+        "Channel,Touches,Wins,Revenue",
+        ...r.channels.map((x) =>
+          [x.channel, x.touches, x.wins, x.revenue].join(","),
+        ),
+        "",
+        "Low,High,Count",
+        ...r.risk.histogram.map((x) => [x.low, x.high, x.count].join(",")),
+        "",
+        "Channel,Stage,Lift",
+        ...r.sensitivity.map((x) => [x.channel, x.stage, x.lift].join(",")),
+      );
+    }
   }
   const a = document.createElement("a");
   a.href = URL.createObjectURL(

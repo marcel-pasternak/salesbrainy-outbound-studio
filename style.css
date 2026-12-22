@@ -515,3 +515,17 @@ a:hover {
     }
   }
 }
+
+.studio .riskFields {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px 22px;margin-top:22px}
+.studio .riskIntro summary{font-weight:600;cursor:pointer;margin-top:18px}
+.studio .riskIntro .run{justify-content:flex-start;gap:16px;margin-top:24px}
+.studio .riskIntro button:disabled{opacity:.55;cursor:progress}
+.studio .distribution{margin-top:20px}
+.studio .bin{display:grid;grid-template-columns:10rem 1fr 4rem;gap:8px;align-items:center;font-size:.95rem;line-height:1.55}
+.studio .bin b{text-align:right;font-size:.83rem}
+.studio .bin i{display:block;height:13px;background:var(--secondary);transform-origin:left}
+.studio .bin i.over{background:var(--accent)}
+.studio .bin i.cross{background:repeating-linear-gradient(45deg,var(--accent) 0 3px,var(--paper-2) 3px 6px)}
+@media(max-width:780px){.studio .riskFields{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:540px){.studio .riskFields{grid-template-columns:1fr}.studio .bin{grid-template-columns:7.8rem 1fr 3.6rem;font-size:.84rem}}
+@media(prefers-reduced-motion:no-preference){.studio .bin i{animation:sb-fill .4s ease-out}}
